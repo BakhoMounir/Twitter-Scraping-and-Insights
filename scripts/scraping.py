@@ -1,20 +1,35 @@
+import os
+import re
 import requests
 import csv
 import time
 from datetime import datetime
-import utils
-USERNAME= utils.USERNAME
-API_KEY= utils.API_KEY
+from email.utils import parsedate_to_datetime
+
+if os.getenv("EDA_X_PROVIDER") == "blipbird":
+    USERNAME = os.getenv("EDA_X_USERNAME", "").strip().lstrip("@")
+    API_KEY = os.getenv("BLIPBIRD_API_KEY", "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,15}", USERNAME) or not API_KEY:
+        raise SystemExit("Set EDA_X_USERNAME and BLIPBIRD_API_KEY before collecting posts.")
+    BASE_URL = "https://api.blipbird.com/twitter/user/last_tweets"
+else:
+    import utils
+
+    USERNAME = utils.USERNAME
+    API_KEY = utils.API_KEY
+    BASE_URL = "https://api.twitterapi.io/twitter/user/last_tweets"
+
 OUTPUT_FILE = f"{USERNAME}_tweets.csv"
 INCLUDE_REPLIES = False
-
-BASE_URL = "https://api.twitterapi.io/twitter/user/last_tweets"
 headers = {"X-API-Key": API_KEY}
 
 def format_date(date_string):
     """Format Twitter date into readable format."""
     try:
-        dt = datetime.fromisoformat(date_string.replace("Z", "+00:00"))
+        try:
+            dt = datetime.fromisoformat(date_string.replace("Z", "+00:00"))
+        except ValueError:
+            dt = parsedate_to_datetime(date_string)
         return dt.strftime("%B %d, %Y %I:%M %p")
     except Exception:
         return date_string
@@ -22,6 +37,7 @@ def format_date(date_string):
 all_tweets = []
 cursor = ""  # start from first page
 page = 1
+seen_cursors = set()
 
 print("➡️ Querying tweets for user:", USERNAME)
 
@@ -32,19 +48,17 @@ while True:
         "includeReplies": str(INCLUDE_REPLIES).lower()  # "true" or "false"
     }
 
-    response = requests.get(BASE_URL, headers=headers, params=params)
-    try:
-        data = response.json()
-    except Exception:
-        print("❌ Could not decode response:", response.text[:300])
-        break
+    # Do not overwrite a good CSV with partial results if a later page fails.
+    response = requests.get(BASE_URL, headers=headers, params=params, timeout=30, allow_redirects=False)
+    if response.status_code != 200:
+        raise SystemExit(f"Timeline request failed (HTTP {response.status_code})")
+    data = response.json()
 
     # Debug: show first part of raw response
     print(f"DEBUG Page {page} response keys: {list(data.keys())}")
 
     if data.get("status") != "success":
-        print("❌ Error:", data.get("message", "Unknown error"))
-        break
+        raise SystemExit("Timeline API returned an error")
 
     # Some APIs nest tweets inside `data` → handle both cases
     tweets = data.get("tweets") or data.get("data", {}).get("tweets", [])
@@ -75,9 +89,9 @@ while True:
         break
 
     cursor = data.get("next_cursor", "")
-    if not cursor:
-        print("⚠️ No cursor provided, stopping.")
-        break
+    if not cursor or cursor in seen_cursors:
+        raise SystemExit("Invalid timeline cursor. Previous CSV left intact.")
+    seen_cursors.add(cursor)
 
     page += 1
     time.sleep(1)  # polite delay to avoid rate limits

@@ -10,7 +10,8 @@ This project demonstrates **exploratory data analysis (EDA)** on a Twitter user'
 - Used `TwitterAPI.io` to fetch tweets from a user account.
 - Leveraged the **cursor** attribute to collect all tweets until the profile had no more tweets.
 - Raw tweets were exported in **CSV** (`data/csv/`) and **Word** (`data/docx/`) formats.
-- `scripts/scraping.py` handles tweet extraction and uses `scripts/utils.py` for API keys and username.
+- `scripts/scraping.py` originally used `scripts/utils.py` for the username and key. [TwitterAPI.io](https://twitterapi.io/) permanently closed on 2026-12-19.
+- To collect a new dataset, set `EDA_X_PROVIDER=blipbird`, `EDA_X_USERNAME` and `BLIPBIRD_API_KEY` in your environment and run `python scripts/scraping.py`. No local `utils.py` is needed in this mode. The script follows all timeline pages and charges apply to posts returned. A successful run replaces `<username>_tweets.csv`. Remove the three variables to return to the legacy configuration.
 
 ### 2. Data Cleaning
 - Standardized language codes (`ar`, `en`, `Link`, `mention`).
